@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>GP Barber</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="GP Barber">
+<meta name="theme-color" content="#1C1F23">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icone-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html, body { margin: 0; height: 100%; background: #1C1F23; overflow: hidden; }
+  body {
+    box-sizing: border-box;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    font-family: -apple-system, "Segoe UI", sans-serif; color: #EDE6E0;
+  }
+  iframe { display: block; width: 100%; height: 100%; border: 0; background: #1C1F23; }
+  #abre {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; background: #1C1F23; transition: opacity .4s;
+  }
+  #abre img { width: 132px; height: 132px; border-radius: 30px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  #abre p { margin: 0; font-size: 14px; color: #A8A19B; }
+  #abre a {
+    display: none; padding: 12px 22px; border-radius: 12px; color: #1C1F23; font-weight: 700; text-decoration: none;
+    background: linear-gradient(115deg, #D9A27C, #BF7752, #A45E42);
+  }
+  #abre.lento a { display: inline-block; }
+  #abre.sai { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="abre">
+  <img src="icone-512.png" alt="Giuliano Pontes">
+  <p id="msg">Abrindo sua agenda…</p>
+  <a id="direto" href="#">Abrir a agenda</a>
+</div>
+<iframe id="app" title="Agenda" allow="clipboard-write"></iframe>
+<script>
+  // Endereço do sistema (Google Apps Script). O painel tem senha; os dados ficam no Google, não aqui.
+  var SISTEMA = 'https://script.google.com/macros/s/AKfycbwem10ySB2b81UKA2-Yo_zuaaPHJVwtYLi7bEgOz1ltRDBpEc-_rjloSam7G3RRU1aqCQ/exec';
+  var modo = /[?&]c(=|&|$)/.test(location.search) ? '' : '?p=painel';
+  var alvo = SISTEMA + modo;
+  var f = document.getElementById('app'), abre = document.getElementById('abre');
+  document.getElementById('direto').href = alvo;
+  f.addEventListener('load', function () { setTimeout(function () { abre.className = 'sai'; }, 250); });
+  setTimeout(function () {
+    if (abre.className !== 'sai') { abre.className = 'lento'; document.getElementById('msg').textContent = 'Está demorando? Toque abaixo.'; }
+  }, 12000);
+  f.src = alvo;
+</script>
+</body>
+</html>
