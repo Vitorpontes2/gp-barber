@@ -32,6 +32,16 @@
   }
   #abre.lento a { display: inline-block; }
   #abre.sai { opacity: 0; pointer-events: none; }
+  #trava {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; padding: 24px; background: #1C1F23; text-align: center;
+  }
+  #trava[hidden] { display: none; }
+  #trava img { width: 112px; height: 112px; border-radius: 26px; }
+  #trava p { margin: 0; max-width: 300px; font-size: 16px; line-height: 1.4; }
+  #trava button { width: 100%; max-width: 300px; padding: 14px; border: 0; border-radius: 12px; font: 700 16px -apple-system, "Segoe UI", sans-serif; }
+  #trava-sim { color: #1C1F23; background: linear-gradient(115deg, #D9A27C, #BF7752, #A45E42); }
+  #trava-nao { color: #EDE6E0; background: transparent; }
 </style>
 </head>
 <body>
@@ -41,6 +51,12 @@
   <a id="direto" href="#">Abrir a agenda</a>
 </div>
 <iframe id="app" title="Agenda" allow="clipboard-write"></iframe>
+<div id="trava" hidden>
+  <img src="icone-512.png" alt="">
+  <p id="trava-msg"></p>
+  <button id="trava-sim" type="button"></button>
+  <button id="trava-nao" type="button"></button>
+</div>
 <script>
   // Endereço do sistema (Google Apps Script). O painel tem senha; os dados ficam no Google, não aqui.
   var SISTEMA = 'https://script.google.com/macros/s/AKfycbwem10ySB2b81UKA2-Yo_zuaaPHJVwtYLi7bEgOz1ltRDBpEc-_rjloSam7G3RRU1aqCQ/exec';
@@ -52,6 +68,81 @@
   setTimeout(function () {
     if (abre.className !== 'sai') { abre.className = 'lento'; document.getElementById('msg').textContent = 'Está demorando? Toque abaixo.'; }
   }, 12000);
+
+  // ---------- Aparelho lembrado e Face ID ----------
+  // O aparelho guarda só uma chave que o sistema entrega depois da senha certa. A senha nunca fica aqui.
+  // Sem Face ID, a chave vale até o fim do dia. Com Face ID, ela só é liberada depois do rosto conferido.
+  var CHAVE = 'gp.chave', FACE = 'gp.face', NAO = 'gp.face.nao';
+  function le(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function poe(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function tira(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  function hoje() { return new Date().toLocaleDateString('sv-SE'); }
+  function sorte(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+  function temFace() {
+    if (!window.PublicKeyCredential) return Promise.resolve(false);
+    return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function () { return false; });
+  }
+  function criarFace() {
+    return navigator.credentials.create({ publicKey: {
+      challenge: sorte(32), rp: { name: 'GP Barber' },
+      user: { id: sorte(16), name: 'GP Barber', displayName: 'GP Barber' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      timeout: 60000
+    } }).then(function (c) { poe(FACE, btoa(String.fromCharCode.apply(null, new Uint8Array(c.rawId)))); });
+  }
+  function conferirFace(id) {
+    return navigator.credentials.get({ publicKey: {
+      challenge: sorte(32), userVerification: 'required', timeout: 60000,
+      allowCredentials: [{ type: 'public-key', transports: ['internal'],
+        id: Uint8Array.from(atob(id), function (c) { return c.charCodeAt(0); }) }]
+    } });
+  }
+  function tela(texto, sim, acao, nao) {
+    var t = document.getElementById('trava'), m = document.getElementById('trava-msg'),
+        s = document.getElementById('trava-sim'), n = document.getElementById('trava-nao');
+    m.textContent = texto; s.textContent = sim; n.textContent = nao; t.hidden = false;
+    return new Promise(function (fim) {
+      s.onclick = function () {
+        acao().then(function () { t.hidden = true; fim(true); },
+          function () { m.textContent = 'Não deu certo. Toque para tentar de novo ou escolha a outra opção.'; });
+      };
+      n.onclick = function () { t.hidden = true; fim(false); };
+    });
+  }
+  function ler() {
+    var g = le(CHAVE), face = le(FACE);
+    if (!g) return Promise.resolve(null);
+    if (!face) {
+      if (g.d !== hoje()) { tira(CHAVE); return Promise.resolve(null); }
+      return Promise.resolve(g.t);
+    }
+    return tela('Painel protegido.', 'Entrar com Face ID', function () { return conferirFace(face); }, 'Usar a senha')
+      .then(function (ok) { if (ok) return g.t; tira(FACE); return null; });
+  }
+  function guardar(t) {
+    if (!t) return;
+    poe(CHAVE, { t: t, d: hoje() });
+    if (le(FACE) || le(NAO)) return;
+    temFace().then(function (tem) {
+      if (!tem) return;
+      tela('Quer abrir o painel com o Face ID deste celular, sem digitar a senha?', 'Ativar Face ID', criarFace, 'Agora não')
+        .then(function (ok) { if (!ok) poe(NAO, 1); });
+    });
+  }
+  // Só conversa com o sistema que está dentro do quadro desta página.
+  window.addEventListener('message', function (e) {
+    var m = e.data;
+    if (!m || m.gp !== 1 || !/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin)) return;
+    var w = e.source, dentro = false;
+    for (var i = 0; i < 4 && w && w !== window; i++, w = w.parent) if (w === f.contentWindow) { dentro = true; break; }
+    if (!dentro) return;
+    function responde(x) { x.gp = 1; x.id = m.id; e.source.postMessage(x, e.origin); }
+    if (m.op === 'ola') responde({ ok: true });
+    else if (m.op === 'ler') ler().then(function (t) { responde({ token: t }); });
+    else if (m.op === 'guardar') { guardar(String(m.token || '')); responde({ ok: true }); }
+    else if (m.op === 'apagar') { tira(CHAVE); tira(NAO); responde({ ok: true }); }
+  });
   f.src = alvo;
 </script>
 </body>
